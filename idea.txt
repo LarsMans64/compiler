@@ -4,16 +4,6 @@
 - global constants
 
 
-=== language ===
-
-func main() {
-    var array = [1, 2, 4];
-    replace(array, 3, 2);
-}
-
-func replace(a: [int], with: int, at: int) -> bool {
-    a[at] = with;
-}
 
 === tokens ===
 

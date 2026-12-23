@@ -1,5 +1,5 @@
 func add(a: int, b: int) -> int {
-    //return a + b;
+    return a + b;
 }
 
 func main() {
@@ -15,23 +15,48 @@ func main() {
 
     pointer* = three * 1000;
 
-    var a: [int] = [1, 2, 3];
+    var a: [int] = [1, 2, 3, 4];
 }
 
 type String = CharList;
 type CharList = [char];
 
 func a() -> String {
-    return "yo";
+    return ['a', 'b', 'c'];
 }
 
 
-/*
-// FUTURE LAND
 
-struct {
-    a: int,
-    b:
+
+/* --- FUTURE LAND ---
+
+struct Dog {
+    age: int,
+    name: String,
+}
+
+struct Box<T> {
+    val: &T
+}
+
+func new_box<T>(thing: T) -> Box<T> {
+    return Box {
+        val = heap(thing),
+    }
+}
+
+struct Vec<T> {
+    array: [T],
+    len: int,
+    mem_size: int,
+}
+
+func push<T>(vec: &Vec<T>, element: T) {
+    if vec.len == vec.mem_size {
+        vec.array = resize(vec.array, vec.mem_size * 2);
+    }
+    vec.array[vec.len] = element;
+    vec.len = vec.len + 1;
 }
 
 */

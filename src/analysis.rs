@@ -149,7 +149,7 @@ impl Checker {
         let mut funs = library_functions();
         let mut types = TypeMap::new();
 
-        let mut errors = Vec::new();
+        let mut errors: Vec<CheckerError> = Vec::new();
 
         // Preparation
         for construct in program {
@@ -181,12 +181,8 @@ impl Checker {
             }
         }
 
-        if !errors.is_empty() {
-            let mut all = String::new();
-            for error in errors {
-                all.push_str(&format!("{}\n", error));
-            }
-            return Err(all)
+        if let Some(error) = collect_errors(&mut errors) {
+            return Err(error);
         }
 
         let mut checker = Checker {
@@ -200,8 +196,15 @@ impl Checker {
         let mut result = ProgramResult::new();
         for construct in program {
             if let Construct::Function(f) = &construct.item {
-                result.insert(f.name.item.clone(), checker.check_function(&f)?); //todo add to errors and continue checking
+                match checker.check_function(&f) {
+                    Ok(p) => {result.insert(f.name.item.clone(), p);}
+                    Err(e) => {errors.push(e);}
+                }
             }
+        }
+
+        if let Some(error) = collect_errors(&mut errors) {
+            return Err(error);
         }
 
         Ok(result)
@@ -544,6 +547,17 @@ impl Checker {
 
         Ok((signature.return_type.clone(), comps))
     }
+}
+
+fn collect_errors(errors: &mut Vec<CheckerError>) -> Option<CheckerError> {
+    if !errors.is_empty() {
+        let mut all = String::new();
+        for error in errors {
+            all.push_str(&format!("{}\n", error));
+        }
+        return Some(all)
+    }
+    None
 }
 
 fn sized(c: Computation, size: DataSize) -> SizedComp {
