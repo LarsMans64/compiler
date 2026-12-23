@@ -1,3 +1,9 @@
+=== to do: ===
+
+- structs
+- global constants
+
+
 === language ===
 
 func main() {
@@ -46,6 +52,7 @@ bracket_close = "]"
 brace_open = "{"
 brace_close = "}"
 
+type = "type"
 boolean_type = "bool"
 integer_type = "int"
 character_type = "char"
@@ -64,9 +71,14 @@ whitespace = " " | "\n"         -> ignore
 
 === grammar ===
 
-Program -> Function*
+Program -> Construct*
+
+Construct ->
+    | Function
+    | TypeAlias
 
 Function -> func identifier Args (arrow Type)? Body
+TypeAlias -> type identifier is Type end
 
 Args -> par_open (Arg (comma Arg)*)? par_close
 Arg -> identifier colon Type
@@ -168,9 +180,14 @@ Type ->
 
 === ast ===
 
-program = function*
+program = construct*
+
+construct
+    = function
+    | typealias
 
 function = identifier argument* type? body
+typealias = identifier type
 
 identifier = string
 
@@ -237,11 +254,4 @@ type
 
 array = type
 pointer = type
-
-
-
-=== to do: ===
-
-structs
-global constants
 

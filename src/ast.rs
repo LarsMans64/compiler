@@ -1,6 +1,11 @@
 use crate::common::Pos;
 
-pub type Program = Vec<Pos<Function>>;
+pub type Program = Vec<Pos<Construct>>;
+
+pub enum Construct {
+    Function(Function),
+    TypeAlias(Pos<String>, Pos<TypeDef>),
+}
 
 #[derive(Debug)]
 pub struct Function {
@@ -17,6 +22,7 @@ pub enum TypeDef {
     Character,
     Pointer(Box<Pos<TypeDef>>),
     Array(Box<Pos<TypeDef>>),
+    Custom(Pos<String>),
 }
 
 pub type Argument = (Pos<String>, Pos<TypeDef>);
@@ -106,5 +112,18 @@ impl UnaryOperator {
             UnaryOperator::Not => "!",
             UnaryOperator::Dereference => "*",
         }.to_string()
+    }
+}
+
+impl TypeDef {
+    pub fn show(&self) -> String {
+        match self {
+            TypeDef::Integer => "int".to_string(),
+            TypeDef::Boolean => "bool".to_string(),
+            TypeDef::Character => "char".to_string(),
+            TypeDef::Pointer(t) => t.item.show() + "*",
+            TypeDef::Array(t) => "[".to_string() + &t.item.show() + "]",
+            TypeDef::Custom(name) => name.item.clone(),
+        }
     }
 }

@@ -137,6 +137,7 @@ fn match_tokens(input: &str) -> MatchingTokens {
     add_integer(input, &mut tokens);
 
     add_if_exact_match(input, &mut tokens, "func", Token::Function);
+    add_if_exact_match(input, &mut tokens, "type", Token::Type);
     add_if_exact_match(input, &mut tokens, "var", Token::Var);
     add_if_exact_match(input, &mut tokens, "return", Token::Return);
     add_if_exact_match(input, &mut tokens, "if", Token::If);
@@ -155,7 +156,7 @@ fn match_tokens(input: &str) -> MatchingTokens {
     add_if_exact_match(input, &mut tokens, ">", Token::Gt);
     add_if_exact_match(input, &mut tokens, "<=", Token::Lte);
     add_if_exact_match(input, &mut tokens, ">=", Token::Gte);
-    add_if_exact_match(input, &mut tokens, "&", Token::Ampersand);
+    add_if_exact_match(input, &mut tokens, "&", Token::Amp);
     add_if_exact_match(input, &mut tokens, "|", Token::Bar);
     add_if_exact_match(input, &mut tokens, "!", Token::Excl);
     add_if_exact_match(input, &mut tokens, "+", Token::Plus);
@@ -281,6 +282,7 @@ pub type PositionedToken = Pos<Token>;
 pub enum Token {
     EndOfFile,
     Function,
+    Type,
     Var,
     Return,
     If,
@@ -297,7 +299,7 @@ pub enum Token {
     Lt,
     Gte,
     Lte,
-    Ampersand,
+    Amp,
     Bar,
     Excl,
     Plus,
@@ -326,6 +328,7 @@ impl Token {
         match self {
             Token::EndOfFile => String::from("end of file"),
             Token::Function => String::from("'func'"),
+            Token::Type => String::from("'type'"),
             Token::Var => String::from("'var'"),
             Token::Return => String::from("'return'"),
             Token::If => String::from("'if'"),
@@ -342,7 +345,7 @@ impl Token {
             Token::Lt => String::from("'<'"),
             Token::Gte => String::from("'>='"),
             Token::Lte => String::from("'<='"),
-            Token::Ampersand => String::from("'&'"),
+            Token::Amp => String::from("'&'"),
             Token::Bar => String::from("'|'"),
             Token::Excl => String::from("'!'"),
             Token::Plus => String::from("'+'"),

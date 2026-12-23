@@ -1,10 +1,10 @@
-use crate::ast::{AssignmentTarget, BinaryOp, Call, Expression, Function, Program, Statement, TypeDef, UnaryOperator};
+use crate::ast::{AssignmentTarget, BinaryOp, Call, Construct, Expression, Function, Program, Statement, TypeDef, UnaryOperator};
 use crate::common::{Location, Pos};
 use crate::ir_tree::{Action, Body, Computation, DataSize, FunctionContext, LocalOffset, ProgramResult, SizedComp};
 use std::cmp::PartialEq;
 use std::collections::HashMap;
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone)]
 struct FunctionSignature {
     name: String,
     args: Vec<Type>,
@@ -25,11 +25,21 @@ type CheckerResult<T> = Result<T, CheckerError>;
 type CheckerError = String;
 
 fn checker_error<T>(error: String, at: &Location) -> CheckerResult<T> {
-    Err(format!("Compilation error at {}:{}: {}", at.line, at.column, error))
+    Err(checker_error_message(error, at))
 }
 
+fn checker_error_message(error: String, at: &Location) -> String {
+    format!("Compilation error at {}:{}: {}", at.line, at.column, error)
+}
+
+type TypeMap = HashMap<String, Type>;
+type TypeTempMap = HashMap<String, Option<Type>>;
+type FunctionMap = HashMap<String, FunctionSignature>;
+type FunctionTempMap = HashMap<String, Option<FunctionSignature>>;
+
 pub struct Checker {
-    functions: HashMap<String, FunctionSignature>,
+    functions: FunctionMap,
+    types: TypeMap,
     stack: Vec<Scope>,
     var_offset: LocalOffset,
     arg_offset: LocalOffset,
@@ -68,32 +78,130 @@ impl Checker {
         Ok(scope.get(name).unwrap())
     }
 
+    fn get_type(&self, def: &TypeDef) -> CheckerResult<Type> {
+        Type::from_def(def, &self.types)
+    }
+
     pub fn check_program(program: &Program) -> CheckerResult<ProgramResult> {
-        let mut funs = builtins();
-        for fun in program {
-            if funs.contains_key(&fun.item.name.item) {
-                return checker_error(format!("Duplicate definition of function {}", fun.item.name.item), &fun.item.name.location);
-            }
-            funs.insert(
-                fun.item.name.item.clone(),
-                FunctionSignature {
-                    name: fun.item.name.item.clone(),
-                    args: fun.item.args.iter().map(|arg| Type::from_def(&arg.item.1.item)).collect(),
-                    return_type: fun.item.return_type.clone().map(|t| Type::from_def(&t.item)),
+        let mut temp_funs = FunctionTempMap::new();
+        let mut temp_types = TypeTempMap::new();
+
+        // Discovery
+        for construct in program {
+            match &construct.item {
+                Construct::Function (Function { name, .. }) => {
+                    if temp_funs.contains_key(&name.item) {
+                        return checker_error(format!("Duplicate definition of function {}", name.item), &name.location);
+                    }
+                    temp_funs.insert(name.item.clone(), None);
                 }
-            );
+                Construct::TypeAlias(name, ..) => {
+                    if temp_types.contains_key(&name.item) {
+                        return checker_error(format!("Duplicate definition of type alias {}", name.item), &name.location);
+                    }
+                    temp_types.insert(name.item.clone(), None);
+                }
+            }
+        }
+
+        // Resolution
+        loop {
+            let mut changed = false;
+
+            for construct in program {
+                match &construct.item {
+                    Construct::Function(Function { name, args, return_type, .. }) => {
+                        if temp_funs[&name.item].is_some() { continue }
+
+                        let found_return_type = return_type.clone().map(|t| Type::from_def_temp(&t.item, &temp_types));
+                        if found_return_type.clone().map_or(false, |ret| ret.is_none()) { continue }
+
+                        let found_args: Vec<Option<Type>> = args.iter().map(|arg| Type::from_def_temp(&arg.item.1.item, &temp_types)).collect();
+                        if found_args.iter().any(|arg| arg.is_none()) { continue }
+
+                        temp_funs.insert(
+                            name.item.clone(),
+                            Some(FunctionSignature {
+                                name: name.item.clone(),
+                                args: found_args.iter().map(|x| x.clone().unwrap()).collect(),
+                                return_type: found_return_type.map(Option::unwrap),
+                            })
+                        );
+                        changed = true
+                    }
+                    Construct::TypeAlias(name, type_def) => {
+                        if temp_types[&name.item].is_some() { continue }
+
+                        let found_type = Type::from_def_temp(&type_def.item, &temp_types);
+                        if found_type.is_none() { continue }
+
+                        temp_types.insert(name.item.clone(), Some(found_type.unwrap()));
+                        changed = true
+                    }
+                }
+            }
+
+            if !changed {
+                break;
+            }
+        }
+
+        let mut funs = library_functions();
+        let mut types = TypeMap::new();
+
+        let mut errors = Vec::new();
+
+        // Preparation
+        for construct in program {
+            match &construct.item {
+                Construct::Function(Function { name, .. }) => {
+                    match &temp_funs[&name.item] {
+                        Some(fun) => {
+                            funs.insert(name.item.clone(), fun.clone());
+                        }
+                        None => {
+                            errors.push(checker_error_message(
+                                format!("Unable to resolve signature types of function \"{}\" because one of the types contains a loop", name.item),
+                                &name.location));
+                        }
+                    }
+                }
+                Construct::TypeAlias(name, type_def) => {
+                    match &temp_types[&name.item] {
+                        Some(typ) => {
+                            types.insert(name.item.clone(), typ.clone());
+                        }
+                        None => {
+                            errors.push(checker_error_message(
+                                format!("Unable to resolve type of type alias \"{}\" because \"{}\" contains a loop", name.item, type_def.item.show()),
+                                &name.location))
+                        }
+                    }
+                }
+            }
+        }
+
+        if !errors.is_empty() {
+            let mut all = String::new();
+            for error in errors {
+                all.push_str(&format!("{}\n", error));
+            }
+            return Err(all)
         }
 
         let mut checker = Checker {
             functions: funs,
+            types,
             stack: Vec::new(),
             var_offset: 0,
             arg_offset: 0,
         };
 
         let mut result = ProgramResult::new();
-        for function in program {
-            result.insert(function.item.name.item.clone(), checker.check_function(&function.item)?);
+        for construct in program {
+            if let Construct::Function(f) = &construct.item {
+                result.insert(f.name.item.clone(), checker.check_function(&f)?); //todo add to errors and continue checking
+            }
         }
 
         Ok(result)
@@ -105,28 +213,47 @@ impl Checker {
         for arg in &fun.args {
             self.define_var(VarDef {
                 name: arg.item.0.item.clone(),
-                typ: Type::from_def(&arg.item.1.item),
+                typ: self.get_type(&arg.item.1.item)?,
                 is_arg: true,
             });
         }
 
-        let mut body = Vec::new();
-        for statement in &fun.body {
-            body.push(self.check_statement(&statement, &fun)?);
+        let (body, returns) = self.check_body(&fun.body, fun)?;
+
+        if !returns && fun.return_type.is_some() {
+            return checker_error(format!("Function \"{}\" is not guaranteed to return", fun.name.item), &fun.name.location)
         }
 
         self.pop_scope();
 
+        let return_size = match &fun.return_type {
+            Some(typ) => self.get_type(&typ.item)?.size(),
+            None => 0,
+        };
+
         let function_context = FunctionContext {
             args_size: self.arg_offset,
             vars_size: self.var_offset,
-            return_size: fun.return_type.clone().map_or(0, |t| Type::from_def(&t.item).size()),
+            return_size,
         };
 
         Ok((function_context, body))
     }
 
-    fn check_statement(&mut self, stmt: &Pos<Statement>, function: &Function) -> CheckerResult<Action> {
+    fn check_body(&mut self, statements: &Vec<Pos<Statement>>, function: &Function) -> CheckerResult<(Body, bool)> {
+        let mut body = Vec::new();
+        let mut returns = false;
+
+        for statement in statements {
+            let (action, fun_returns) = self.check_statement(&statement, &function)?;
+            body.push(action);
+            returns |= fun_returns;
+        }
+
+        Ok((body, returns))
+    }
+
+    fn check_statement(&mut self, stmt: &Pos<Statement>, function: &Function) -> CheckerResult<(Action, bool)> {
         Ok(match &stmt.item {
             Statement::Declaration { var_name, type_hint, expression } => {
                 if let Ok(_) = self.query_var(&var_name.item, &var_name.location) {
@@ -136,7 +263,7 @@ impl Checker {
                 let (found_type, comp) = self.check_expression(expression)?;
 
                 if let Some(expected) = type_hint {
-                    let expected = Type::from_def(&expected.item);
+                    let expected = self.get_type(&expected.item)?;
                     if found_type != expected {
                         return checker_error(format!("Conflicting types: expected \"{}\" but found \"{}\"", expected.show(), found_type.show()), &expression.location);
                     }
@@ -150,7 +277,7 @@ impl Checker {
 
                 let offset = self.define_var(var);
 
-                Action::StoreVar(offset, Vec::new(), comp)
+                (Action::StoreVar(offset, Vec::new(), comp), false)
             }
             Statement::Assignment { target, expression } => {
                 let (target_type, var, indices) = self.check_assignment_target(target)?;
@@ -159,15 +286,15 @@ impl Checker {
                     return checker_error(format!("Cannot assign variable of type \"{}\" to \"{}\"", target_type.show(), found_type.show()), &expression.location);
                 }
                 if var.0.is_arg {
-                    Action::StoreArg(var.1, indices, comp)
+                    (Action::StoreArg(var.1, indices, comp), false)
                 } else {
-                    Action::StoreVar(var.1, indices, comp)
+                    (Action::StoreVar(var.1, indices, comp), false)
                 }
             }
             Statement::Call(call) => {
                 let (typ, comps) = self.check_call(call)?;
                 let return_size = typ.map_or_default(|t| t.size());
-                Action::Call(call.item.0.item.clone(), comps, return_size)
+                (Action::Call(call.item.0.item.clone(), comps, return_size), false)
             }
             Statement::Return(expression) => {
                 let found_type = match expression {
@@ -180,19 +307,19 @@ impl Checker {
                 };
 
                 if let Some(expected) = &function.return_type {
-                    let expected = Type::from_def(&expected.item);
+                    let expected = self.get_type(&expected.item)?;
                     let Some((found, comp)) = found_type else {
                         return checker_error(format!("Invalid return type: expression expected of type \"{}\"", expected.show()), location);
                     };
                     if found != expected {
-                        return checker_error(format!("Invalid return type: function requires \"{}\" but found \"{}\"", expected.show(), found.show()), location);
+                        return checker_error(format!("Invalid return type: function \"{}\" requires \"{}\" but found \"{}\"", function.name.item, expected.show(), found.show()), location);
                     }
-                    Action::Return(Some(comp))
+                    (Action::Return(Some(comp)), true)
                 } else {
                     if let Some((found, _)) = found_type {
-                        return checker_error(format!("Invalid return type: function has no return type, but found \"{}\"", found.show()), location);
+                        return checker_error(format!("Invalid return type: function \"{}\" has no return type, but found \"{}\"", function.name.item, found.show()), location);
                     };
-                    Action::Return(None)
+                    (Action::Return(None), true)
                 }
             }
             Statement::If { condition, then, otherwise } => {
@@ -201,22 +328,15 @@ impl Checker {
                     return checker_error(format!("Expected boolean condition, found \"{}\"", condition_type.show()), &condition.location);
                 }
 
-                let mut then_body = Vec::new();
-                let mut otherwise_body = Vec::new();
-
                 self.push_scope();
-                for statement in then {
-                    then_body.push(self.check_statement(statement, function)?);
-                }
+                let (then_body, then_returns) = self.check_body(then, function)?;
                 self.pop_scope();
 
                 self.push_scope();
-                for statement in otherwise {
-                    otherwise_body.push(self.check_statement(statement, function)?);
-                }
+                let (otherwise_body, otherwise_returns) = self.check_body(otherwise, function)?;
                 self.pop_scope();
 
-                Action::If(comp, then_body, otherwise_body)
+                (Action::If(comp, then_body, otherwise_body), then_returns && otherwise_returns)
             }
             Statement::While { condition, then } => {
                 let (condition_type, comp) = self.check_expression(condition)?;
@@ -224,13 +344,11 @@ impl Checker {
                     return checker_error(format!("Expected boolean condition, found \"{}\"", condition_type.show()), &condition.location);
                 }
 
-                let mut then_body = Vec::new();
                 self.push_scope();
-                for statement in then {
-                    then_body.push(self.check_statement(statement, function)?);
-                }
+                let (then_body, then_returns) = self.check_body(then, function)?;
                 self.pop_scope();
-                Action::While(comp, then_body)
+
+                (Action::While(comp, then_body), then_returns)
             }
         })
     }
@@ -432,7 +550,7 @@ fn sized(c: Computation, size: DataSize) -> SizedComp {
     (Box::new(c), size)
 }
 
-fn builtins() -> HashMap<String, FunctionSignature> {
+fn library_functions() -> FunctionMap {
     let builtins = [
         FunctionSignature {name: "print".to_string(), args: vec![Type::Array(Box::new(Type::Character))], return_type: None},
         FunctionSignature {name: "println".to_string(), args: vec![Type::Array(Box::new(Type::Character))], return_type: None},
@@ -471,13 +589,30 @@ impl Type {
         }
     }
 
-    fn from_def(def: &TypeDef) -> Type {
-        match def {
+    fn from_def(def: &TypeDef, map: &TypeMap) -> CheckerResult<Type> {
+        Ok(match def {
             TypeDef::Integer => Type::Integer,
             TypeDef::Boolean => Type::Boolean,
             TypeDef::Character => Type::Character,
-            TypeDef::Pointer(inner) => Type::Pointer(Box::new(Self::from_def(&inner.item))),
-            TypeDef::Array(inner) => Type::Array(Box::new(Self::from_def(&inner.item))),
-        }
+            TypeDef::Pointer(inner) => Type::Pointer(Box::new(Self::from_def(&inner.item, map)?)),
+            TypeDef::Array(inner) => Type::Array(Box::new(Self::from_def(&inner.item, map)?)),
+            TypeDef::Custom(name) => {
+                match map.get(&name.item) {
+                    Some(typ) => typ.clone(),
+                    None => return checker_error(format!("Type \"{}\" does not exist", name.item), &name.location),
+                }
+            },
+        })
+    }
+
+    fn from_def_temp(def: &TypeDef, map: &TypeTempMap) -> Option<Type> {
+        Some(match def {
+            TypeDef::Integer => Type::Integer,
+            TypeDef::Boolean => Type::Boolean,
+            TypeDef::Character => Type::Character,
+            TypeDef::Pointer(inner) => Type::Pointer(Box::new(Self::from_def_temp(&inner.item, map)?)),
+            TypeDef::Array(inner) => Type::Array(Box::new(Self::from_def_temp(&inner.item, map)?)),
+            TypeDef::Custom(name) => map.get(&name.item)?.clone()?,
+        })
     }
 }

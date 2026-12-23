@@ -1,4 +1,4 @@
-use crate::ast::{AssignmentTarget, BinaryOp, Expression, Function, Program, Statement, TypeDef, UnaryOperator};
+use crate::ast::{AssignmentTarget, BinaryOp, Construct, Expression, Function, Program, Statement, TypeDef, UnaryOperator};
 use crate::common::{Location, Pos};
 use crate::lexer::{PositionedToken, Token};
 
@@ -53,55 +53,63 @@ fn error_message(expected: &str, got: PositionedToken) -> String {
     format!("Expected {} at {}:{}, got {}", expected, got.location.line, got.location.column, got.item.show())
 }
 
+fn error_message_tokens(tokens: Vec<Token>, got: PositionedToken) -> String {
+    let mut expected: Vec<String> = tokens.iter().flat_map(|token| vec![token.show(), String::from(" or ")]).collect();
+    expected.pop();
+    error_message(&expected.iter().fold(String::new(), |b, x| b + x), got)
+}
+
 pub fn parse_program(state: &mut ParseState, path: &str) -> ParseResult<Program> {
     let mut program = Program::new();
     while state.peek() != &Token::EndOfFile {
-        let function = parse_function(state)?;
-        program.push(function);
+        program.push(parse_construct(state)?);
     }
     Ok(Pos::new(program, Location {file: path.to_string(), line: 0, column: 0 }))
 }
 
-fn parse_function(state: &mut ParseState) -> ParseResult<Function> {
-    let first_token = state.expect(Token::Function)?;
-    let name = parse_identifier(state)?;
-    let args = parse_args(state)?;
-    let return_type = if state.peek() == &Token::Arrow {
-        state.advance();
-        Some(parse_type(state)?)
-    } else {
-        None
-    };
-    let body = parse_body(state)?;
-    ok(Function { name, args, return_type, body }, first_token)
+fn parse_construct(state: &mut ParseState) -> ParseResult<Construct> {
+    match state.peek() {
+        Token::Function => {
+            let first_token = state.advance();
+            let name = parse_identifier(state)?;
+            let args = parse_args(state)?;
+            let return_type = if state.peek() == &Token::Arrow {
+                state.advance();
+                Some(parse_type_def(state)?)
+            } else {
+                None
+            };
+            let body = parse_body(state)?;
+            ok(Construct::Function(Function { name, args, return_type, body }), first_token)
+        },
+        Token::Type => {
+            let first_token = state.advance();
+            let name = parse_identifier(state)?;
+            state.expect(Token::Is)?;
+            let type_def = parse_type_def(state)?;
+            state.expect(Token::End)?;
+            ok(Construct::TypeAlias(name, type_def), first_token)
+        },
+        _ => Err(error_message_tokens(vec![Token::Function, Token::Type], state.advance()))
+    }
 }
 
-fn parse_type(state: &mut ParseState) -> ParseResult<TypeDef> {
-    match state.peek() {
-        Token::Ampersand => {
-            let first_token = state.advance();
-            ok(TypeDef::Pointer(Box::new(parse_type(state)?)), first_token)
-        }
+fn parse_type_def(state: &mut ParseState) -> ParseResult<TypeDef> {
+    let first_token = state.advance();
+    let location = first_token.location.clone();
+    ok(match &first_token.item {
+        Token::BooleanType => TypeDef::Boolean,
+        Token::IntegerType => TypeDef::Integer,
+        Token::CharacterType => TypeDef::Character,
+        Token::Amp => TypeDef::Pointer(Box::new(parse_type_def(state)?)),
         Token::BracketOpen => {
-            let first_token = state.advance();
-            let typ = parse_type(state)?;
+            let typ = parse_type_def(state)?;
             state.expect(Token::BracketClose)?;
-            ok(TypeDef::Array(Box::new(typ)), first_token)
+            TypeDef::Array(Box::new(typ))
         }
-        Token::BooleanType => {
-            let first_token = state.advance();
-            ok(TypeDef::Boolean, first_token)
-        },
-        Token::IntegerType => {
-            let first_token = state.advance();
-            ok(TypeDef::Integer, first_token)
-        },
-        Token::CharacterType => {
-            let first_token = state.advance();
-            ok(TypeDef::Character, first_token)
-        },
-        _ => Err(error_message("a type", state.advance()))
-    }
+        Token::Identifier(name) => TypeDef::Custom(Pos::new(name.clone(), location)),
+        _ => return Err(error_message("a type", state.advance()))
+    }, first_token)
 }
 
 fn parse_body(state: &mut ParseState) -> ParseListResult<Statement> {
@@ -124,7 +132,7 @@ fn parse_statement(state: &mut ParseState) -> ParseResult<Statement> {
             let name = parse_identifier(state)?;
             let type_hint = if state.peek() == &Token::Colon {
                 state.advance();
-                Some(parse_type(state)?)
+                Some(parse_type_def(state)?)
             } else {
                 None
             };
@@ -233,7 +241,7 @@ fn parse_args(state: &mut ParseState) -> ParseListResult<(Pos<String>, Pos<TypeD
 fn parse_arg(state: &mut ParseState) -> ParseResult<(Pos<String>, Pos<TypeDef>)> {
     let name = parse_identifier(state)?;
     state.expect(Token::Colon)?;
-    let typ = parse_type(state)?;
+    let typ = parse_type_def(state)?;
     ok((name.clone(), typ), name)
 }
 
@@ -250,7 +258,7 @@ fn parse_expr(state: &mut ParseState) -> ParseResult<Expression> {
 }
 
 fn parse_and_expr(state: &mut ParseState) -> ParseResult<Expression> {
-    parse_binary_expr(state, parse_equality_expr, &[Token::Ampersand])
+    parse_binary_expr(state, parse_equality_expr, &[Token::Amp])
 }
 
 fn parse_equality_expr(state: &mut ParseState) -> ParseResult<Expression> {
@@ -311,7 +319,7 @@ fn parse_unit_expr(state: &mut ParseState) -> ParseResult<Expression> {
             inner.item
         }
         Token::BracketOpen => Expression::Array(parse_list(state, parse_expr, Token::BracketClose)?),
-        Token::Ampersand => Expression::AddressOf(parse_identifier(state)?),
+        Token::Amp => Expression::AddressOf(parse_identifier(state)?),
         Token::Boolean(value) => Expression::Boolean(value),
         Token::Integer(value) => Expression::Integer(value),
         Token::Character(value) => Expression::Character(value),
@@ -371,7 +379,7 @@ fn token_to_binary_op(token: &Token) -> BinaryOp {
         Token::Lt => BinaryOp::Lt,
         Token::Gte => BinaryOp::Gte,
         Token::Lte => BinaryOp::Lte,
-        Token::Ampersand => BinaryOp::And,
+        Token::Amp => BinaryOp::And,
         Token::Bar => BinaryOp::Or,
         Token::Caret => BinaryOp::Xor,
         Token::Plus => BinaryOp::Plus,
