@@ -6,16 +6,19 @@ use std::time::Instant;
 mod lexer;
 mod parser;
 mod ast;
-mod ir;
+mod ir_linear;
 mod analysis;
-mod ir_generator;
-mod context;
+mod ir_linear_generator;
+mod ir_tree;
+mod common;
 
 fn main() {
     let now = Instant::now();
 
-    let code = read_file("code.txt");
-    let result = lexer::process(code.as_str());
+    let file_name = "code.txt";
+    let code = read_file(file_name);
+    let path = Path::new(file_name).display().to_string();
+    let result = lexer::process(code.as_str(), &path);
 
     println!("\n --- compiler output ---");
 
@@ -35,8 +38,8 @@ fn main() {
     // }
 
     let mut state = parser::ParseState::new(tokens);
-    let program = match parser::parse_program(&mut state) {
-        Ok(program) => program,
+    let program = match parser::parse_program(&mut state, &path) {
+        Ok(program) => program.item,
         Err(error) => {
             eprintln!("Parsing error: {error}");
             return;

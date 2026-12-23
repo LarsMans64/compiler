@@ -1,4 +1,5 @@
 use crate::ast::BinaryOp;
+use crate::ir_linear::Value;
 use std::collections::HashMap;
 
 pub type DataSize = u32;
@@ -30,7 +31,7 @@ pub type SizedComp = (Box<Computation>, DataSize);
 #[derive(Debug)]
 pub enum Computation {
     Zero,
-    Constant(u32),
+    Constant(Value),
     LocalVar(LocalOffset),
     LocalArg(LocalOffset),
     Dereference(SizedComp),

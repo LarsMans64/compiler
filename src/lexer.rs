@@ -1,3 +1,4 @@
+use crate::common::{Location, Pos};
 use std::char;
 use std::string::String;
 
@@ -20,7 +21,7 @@ impl LexerState {
         LexerState {
             remaining: string,
             line: 1,
-            column: 0,
+            column: 1,
         }
     }
 
@@ -31,12 +32,12 @@ impl LexerState {
 
     fn newline(&mut self) {
         self.remaining = self.remaining[1..].to_string();
-        self.column = 0;
+        self.column = 1;
         self.line += 1;
     }
 }
 
-pub fn process(input: &str) -> Result<Vec<PositionedToken>, LexerError> {
+pub fn process(input: &str, path: &str) -> Result<Vec<PositionedToken>, LexerError> {
     let mut tokens: Vec<PositionedToken> = Vec::new();
     let mut state = LexerState::new(input);
 
@@ -57,9 +58,12 @@ pub fn process(input: &str) -> Result<Vec<PositionedToken>, LexerError> {
         match longest_match {
             Some((n, token)) => {
                 tokens.push(PositionedToken {
-                    token: token.clone(),
-                    column: state.column,
-                    line: state.line,
+                    item: token.clone(),
+                    location: Location {
+                        file: path.to_string(),
+                        line: state.line,
+                        column: state.column,
+                    },
                 });
                 state.advance(*n);
                 continue;
@@ -73,9 +77,12 @@ pub fn process(input: &str) -> Result<Vec<PositionedToken>, LexerError> {
     }
     
     tokens.push(PositionedToken {
-        token: Token::EndOfFile,
-        column: state.column,
-        line: state.line,
+        item: Token::EndOfFile,
+        location: Location {
+            file: path.to_string(),
+            line: state.line,
+            column: state.column,
+        },
     });
 
     Ok(tokens)
@@ -148,7 +155,7 @@ fn match_tokens(input: &str) -> MatchingTokens {
     add_if_exact_match(input, &mut tokens, ">", Token::Gt);
     add_if_exact_match(input, &mut tokens, "<=", Token::Lte);
     add_if_exact_match(input, &mut tokens, ">=", Token::Gte);
-    add_if_exact_match(input, &mut tokens, "&", Token::Amp);
+    add_if_exact_match(input, &mut tokens, "&", Token::Ampersand);
     add_if_exact_match(input, &mut tokens, "|", Token::Bar);
     add_if_exact_match(input, &mut tokens, "!", Token::Excl);
     add_if_exact_match(input, &mut tokens, "+", Token::Plus);
@@ -198,20 +205,33 @@ fn add_identifier(input: &str, tokens: &mut MatchingTokens) {
 }
 
 fn add_integer(input: &str, tokens: &mut MatchingTokens) {
-    let chars = input.chars();
+    let mut base = 10;
+    let mut skip = 0;
+
+    if input.starts_with("0x") {
+        base = 16;
+        skip = 2;
+    } else if input.starts_with("0b") {
+        base = 2;
+        skip = 2;
+    } else if input.starts_with("0o") {
+        base = 8;
+        skip = 2;
+    }
 
     let mut digits = 0;
     let mut collected_number = 0;
-    for char in chars {
+
+    for char in input.chars().skip(skip) {
         if !char.is_ascii_digit() {
             break;
         }
 
-        collected_number = collected_number * 10 + char.to_digit(10).unwrap();
+        collected_number = collected_number * base + char.to_digit(base).unwrap();
         digits += 1;
     }
     if digits > 0 {
-        tokens.push((digits, Token::Integer(collected_number)))
+        tokens.push((digits + skip, Token::Integer(collected_number)))
     }
 }
 
@@ -255,12 +275,7 @@ fn add_if_exact_match(input: &str, tokens: &mut MatchingTokens, exact: &str, tok
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PositionedToken {
-    pub token: Token,
-    pub column: usize,
-    pub line: usize,
-}
+pub type PositionedToken = Pos<Token>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Token {
@@ -282,7 +297,7 @@ pub enum Token {
     Lt,
     Gte,
     Lte,
-    Amp,
+    Ampersand,
     Bar,
     Excl,
     Plus,
@@ -327,7 +342,7 @@ impl Token {
             Token::Lt => String::from("'<'"),
             Token::Gte => String::from("'>='"),
             Token::Lte => String::from("'<='"),
-            Token::Amp => String::from("'&'"),
+            Token::Ampersand => String::from("'&'"),
             Token::Bar => String::from("'|'"),
             Token::Excl => String::from("'!'"),
             Token::Plus => String::from("'+'"),
@@ -360,7 +375,7 @@ mod tests {
     #[test]
     fn test_lexer() {
         let input = "func var funcvar=,; a_1 13 \"\" '\"' //comment \n";
-        let result = process(input);
+        let result = process(input, "test");
         let expected = vec![
             Token::Function,
             Token::Var,
@@ -375,12 +390,12 @@ mod tests {
         ];
 
         assert!(result.is_ok());
-        assert_eq!(expected, result.unwrap().into_iter().map(|pt| pt.token).collect::<Vec<Token>>());
+        assert_eq!(expected, result.unwrap().into_iter().map(|pt| pt.item).collect::<Vec<Token>>());
     }
 
     #[test]
     fn test_syntax_errors() {
-        assert!(process("% hello").is_err());
-        assert!(process("\"€\"").is_ok());
+        assert!(process("% hello", "test").is_err());
+        assert!(process("\"€\"", "test").is_ok());
     }
 }

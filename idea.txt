@@ -83,9 +83,11 @@ Statement ->
     | Body
 
 Decl -> var identifier (colon Type) is Expr
-Assign -> identifier (bracket_open Expr bracket_close)* is Expr
+Assign -> AssignTarget is Expr
 Call -> identifier par_open (Expr (comma Expr)*)? par_close
 Return -> return Expr
+
+AssignTarget -> identifier (star | bracket_open Expr bracket_close)*
 
 If -> if Expr Body Else?
 Else ->
