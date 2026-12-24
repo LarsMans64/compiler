@@ -1,4 +1,5 @@
 use crate::common::Pos;
+use std::fmt::{Display, Formatter};
 
 pub type Program = Vec<Pos<Construct>>;
 
@@ -85,9 +86,9 @@ pub enum UnaryOperator {
     Dereference,
 }
 
-impl BinaryOp {
-    pub fn show(&self) -> String {
-        match self {
+impl Display for BinaryOp {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", match self {
             BinaryOp::Plus => "+",
             BinaryOp::Minus => "-",
             BinaryOp::Times => "*",
@@ -101,29 +102,29 @@ impl BinaryOp {
             BinaryOp::Gt => ">",
             BinaryOp::Lte => "<=",
             BinaryOp::Gte => ">=",
-        }.to_string()
+        }.to_string())
     }
 }
 
-impl UnaryOperator {
-    pub fn show(&self) -> String {
-        match self {
+impl Display for UnaryOperator {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", match self {
             UnaryOperator::Minus => "-",
             UnaryOperator::Not => "!",
             UnaryOperator::Dereference => "*",
-        }.to_string()
+        }.to_string())
     }
 }
 
-impl TypeDef {
-    pub fn show(&self) -> String {
-        match self {
+impl Display for TypeDef {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", match self {
             TypeDef::Integer => "int".to_string(),
             TypeDef::Boolean => "bool".to_string(),
             TypeDef::Character => "char".to_string(),
-            TypeDef::Pointer(t) => t.item.show() + "*",
-            TypeDef::Array(t) => "[".to_string() + &t.item.show() + "]",
+            TypeDef::Pointer(t) => format!("{}*", t.item),
+            TypeDef::Array(t) => format!("[{}]", t.item),
             TypeDef::Custom(name) => name.item.clone(),
-        }
+        })
     }
 }

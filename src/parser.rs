@@ -50,7 +50,7 @@ fn ok<T, X>(item: T, first_token: Pos<X>) -> ParseResult<T> {
 }
 
 fn error_message(expected: &str, got: PositionedToken) -> String {
-    format!("Expected {} at {}:{}, got {}", expected, got.location.line, got.location.column, got.item.show())
+    format!("Parsing error at {}: Expected {} but got {}", got.location, expected, got.item.show())
 }
 
 fn error_message_tokens(tokens: Vec<Token>, got: PositionedToken) -> String {

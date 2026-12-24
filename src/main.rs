@@ -25,10 +25,12 @@ fn main() {
     let tokens = match result {
         Ok(tokens) => tokens,
         Err(error) => {
-            eprintln!("Unexpected character: \"{}\" at {}:{}",
-                      error.state.remaining.chars().next().unwrap(),
-                      error.state.line,
-                      error.state.column);
+            eprintln!(
+                "Unexpected character: {:?} at {}:{}",
+                error.state.remaining.chars().next().unwrap(),
+                error.state.line,
+                error.state.column,
+            );
             return;
         }
     };
@@ -41,7 +43,7 @@ fn main() {
     let program = match parser::parse_program(&mut state, &path) {
         Ok(program) => program.item,
         Err(error) => {
-            eprintln!("Parsing error: {error}");
+            eprintln!("{error}");
             return;
         }
     };
@@ -56,7 +58,7 @@ fn main() {
         }
     };
 
-    println!("{:#?}", result);
+    // println!("{:#?}", result);
 
     println!("No errors found");
 

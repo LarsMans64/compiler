@@ -26,14 +26,17 @@ impl LexerState {
     }
 
     fn advance(&mut self, n: usize) {
-        self.remaining = self.remaining[n..].to_string();
-        self.column += n;
-    }
+        for (i, char) in self.remaining.chars().enumerate() {
+            if i >= n { break; }
 
-    fn newline(&mut self) {
-        self.remaining = self.remaining[1..].to_string();
-        self.column = 1;
-        self.line += 1;
+            if char == '\n' {
+                self.column = 1;
+                self.line += 1;
+            } else {
+                self.column += 1;
+            }
+        }
+        self.remaining = self.remaining[n..].to_string();
     }
 }
 
@@ -42,11 +45,6 @@ pub fn process(input: &str, path: &str) -> Result<Vec<PositionedToken>, LexerErr
     let mut state = LexerState::new(input);
 
     while state.remaining.len() > 0 {
-        if let Some('\n') = state.remaining.chars().next() {
-            state.newline();
-            continue;
-        }
-
         if let Some(ignore_length) = ignore(&state.remaining) {
             state.advance(ignore_length);
             continue;
@@ -90,14 +88,15 @@ pub fn process(input: &str, path: &str) -> Result<Vec<PositionedToken>, LexerErr
 
 fn ignore(input: &String) -> Option<usize> {
     // Check whitespace
-    let chars = input.chars();
-    for (i, char) in chars.enumerate() {
-        if !(char == ' ' || char == '\t') {
-            if i > 0 {
-                return Some(i);
-            }
+    let mut count = 0;
+    for char in input.chars() {
+        if char != ' ' && char != '\t' && char != '\n' && char != '\r' {
             break;
         }
+        count += 1;
+    }
+    if count > 0 {
+        return Some(count);
     }
 
     // Check line comment
@@ -105,7 +104,7 @@ fn ignore(input: &String) -> Option<usize> {
     if let (Some('/'), Some('/')) = (chars.next(), chars.next()) {
         for (i, char) in chars.enumerate() {
             if char == '\n' {
-                return Some(i + 2);
+                return Some(i + 3);
             }
         }
     }
@@ -136,7 +135,7 @@ fn match_tokens(input: &str) -> MatchingTokens {
     add_character(input, &mut tokens);
     add_integer(input, &mut tokens);
 
-    add_if_exact_match(input, &mut tokens, "func", Token::Function);
+    add_if_exact_match(input, &mut tokens, "fun", Token::Function);
     add_if_exact_match(input, &mut tokens, "type", Token::Type);
     add_if_exact_match(input, &mut tokens, "var", Token::Var);
     add_if_exact_match(input, &mut tokens, "return", Token::Return);
@@ -327,7 +326,7 @@ impl Token {
     pub fn show(&self) -> String {
         match self {
             Token::EndOfFile => String::from("end of file"),
-            Token::Function => String::from("'func'"),
+            Token::Function => String::from("'fun'"),
             Token::Type => String::from("'type'"),
             Token::Var => String::from("'var'"),
             Token::Return => String::from("'return'"),
@@ -366,7 +365,7 @@ impl Token {
             Token::Integer(i) => format!("integer {}", i),
             Token::Character(c) => format!("character '{}'", c),
             Token::String(s) => format!("string \"{}\"", s),
-            Token::Identifier(s) => format!("identifier '{}'", s),
+            Token::Identifier(s) => format!("'{}'", s),
         }
     }
 }
@@ -377,12 +376,12 @@ mod tests {
 
     #[test]
     fn test_lexer() {
-        let input = "func var funcvar=,; a_1 13 \"\" '\"' //comment \n";
+        let input = "func var funvar=,; a_1 13 \"\" '\"' //comment \n";
         let result = process(input, "test");
         let expected = vec![
             Token::Function,
             Token::Var,
-            Token::Identifier(String::from("funcvar")),
+            Token::Identifier(String::from("funvar")),
             Token::Is,
             Token::Comma,
             Token::End,

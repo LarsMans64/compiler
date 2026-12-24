@@ -1,0 +1,63 @@
+fun add(a: int, b: int) -> int {
+    return a + b - true;
+}
+
+fun main() {
+    var one = 1;
+    var two = 0b10;
+    var three: int = add(one, two);
+
+    var hello: Strin = "Hello World!";
+    println(hello);
+
+    var pointer: &int = heap(20);
+    var truth = pointer == 20;
+
+    pointer* = three * 1000;
+
+    var a: [int] = [1, 2, 3, 4, ""];
+    a[2] = "a";
+}
+
+type String = CharList;
+type CharList = [char];
+
+fun a() -> String {
+    return ['a', 'b', 'c'];
+}
+
+
+
+
+/* --- FUTURE LAND ---
+
+struct Dog {
+    age: int,
+    name: String,
+}
+
+struct Box<T> {
+    val: &T
+}
+
+fun new_box<T>(thing: T) -> Box<T> {
+    return Box {
+        val = heap(thing),
+    }
+}
+
+struct Vec<T> {
+    array: [T],
+    len: int,
+    mem_size: int,
+}
+
+fun push<T>(vec: &Vec<T>, element: T) {
+    if vec.len == vec.mem_size {
+        vec.array = resize(vec.array, vec.mem_size * 2);
+    }
+    vec.array[vec.len] = element;
+    vec.len = vec.len + 1;
+}
+
+*/
