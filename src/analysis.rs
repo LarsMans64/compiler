@@ -118,17 +118,25 @@ impl Checker {
                         if temp_funs[&name.item].is_some() { continue }
 
                         let found_return_type = return_type.clone().map(|t| Type::from_def_temp(&t.item, &temp_types));
-                        if found_return_type.clone().map_or(false, |ret| ret.is_none()) { continue }
+                        if let Some(ret) = found_return_type.clone() {
+                            if ret?.is_none() {
+                                continue
+                            }
+                        }
 
-                        let found_args: Vec<Option<Type>> = args.iter().map(|arg| Type::from_def_temp(&arg.item.1.item, &temp_types)).collect();
-                        if found_args.iter().any(|arg| arg.is_none()) { continue }
+                        let found_args = args.iter().map(|arg| Type::from_def_temp(&arg.item.1.item, &temp_types)).collect::<Vec<_>>();
+                        for arg in found_args.clone() {
+                            if arg?.is_none() {
+                                continue
+                            }
+                        }
 
                         temp_funs.insert(
                             name.item.clone(),
                             Some(FunctionSignature {
                                 name: name.item.clone(),
-                                args: found_args.iter().map(|x| x.clone().unwrap()).collect(),
-                                return_type: found_return_type.map(Option::unwrap),
+                                args: found_args.iter().map(CheckerResult::clone).map(CheckerResult::unwrap).map(Option::unwrap).collect(),
+                                return_type: found_return_type.map(CheckerResult::unwrap).map(Option::unwrap),
                             })
                         );
                         changed = true
@@ -137,9 +145,9 @@ impl Checker {
                         if temp_types[&name.item].is_some() { continue }
 
                         let found_type = Type::from_def_temp(&type_def.item, &temp_types);
-                        if found_type.is_none() { continue }
+                        if found_type.clone()?.is_none() { continue }
 
-                        temp_types.insert(name.item.clone(), Some(found_type.unwrap()));
+                        temp_types.insert(name.item.clone(), Some(found_type?.unwrap()));
                         changed = true
                     }
                 }
@@ -662,14 +670,19 @@ impl Type {
         })
     }
 
-    fn from_def_temp(def: &TypeDef, map: &TypeTempMap) -> Option<Type> {
-        Some(match def {
-            TypeDef::Integer => Type::Integer,
-            TypeDef::Boolean => Type::Boolean,
-            TypeDef::Character => Type::Character,
-            TypeDef::Pointer(inner) => Type::Pointer(Box::new(Self::from_def_temp(&inner.item, map)?)),
-            TypeDef::Array(inner) => Type::Array(Box::new(Self::from_def_temp(&inner.item, map)?)),
-            TypeDef::Custom(name) => map.get(&name.item)?.clone()?,
+    fn from_def_temp(def: &TypeDef, map: &TypeTempMap) -> CheckerResult<Option<Type>> {
+        Ok(match def {
+            TypeDef::Integer => Some(Type::Integer),
+            TypeDef::Boolean => Some(Type::Boolean),
+            TypeDef::Character => Some(Type::Character),
+            TypeDef::Pointer(inner) => Self::from_def_temp(&inner.item, map)?.map(|t| Type::Pointer(Box::new(t))),
+            TypeDef::Array(inner) => Self::from_def_temp(&inner.item, map)?.map(|t| Type::Array(Box::new(t))),
+            TypeDef::Custom(name) => {
+                match map.get(&name.item) {
+                    Some(typ) => typ.clone(),
+                    None => return checker_error(format!("Type \"{}\" does not exist", name.item), &name.location),
+                }
+            },
         })
     }
 }

@@ -1,6 +1,28 @@
+fun add(a: int, b: int) -> int {
+    return a + b - true;
+}
+
 fun main() {
-    var a = true + 1;
-    if a {
-        return;
-    }
+    var one = 1;
+    var two = 0b10;
+    var three: int = add(one, two);
+
+    var hello: String = "Hello World!";
+    println(hello);
+
+    var pointer: &int = heap(20);
+    var truth = pointer == 20;
+
+    pointer* = three * 1000;
+
+    var a: [int] = [1, 2, 3, 4, ""];
+    a[2] = "a";
+}
+/*
+type String = CharList;
+type CharList = [char];
+*/
+
+fun a() -> [char] {
+    return ['a', 'b', 'c'];
 }
