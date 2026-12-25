@@ -54,9 +54,8 @@ fn error_message(expected: &str, got: PositionedToken) -> String {
 }
 
 fn error_message_tokens(tokens: Vec<Token>, got: PositionedToken) -> String {
-    let mut expected: Vec<String> = tokens.iter().flat_map(|token| vec![token.show(), String::from(" or ")]).collect();
-    expected.pop();
-    error_message(&expected.iter().fold(String::new(), |b, x| b + x), got)
+    let expected: Vec<String> = tokens.iter().map(Token::show).collect();
+    error_message(&expected.join(" or "), got)
 }
 
 pub fn parse_program(state: &mut ParseState, path: &str) -> ParseResult<Program> {

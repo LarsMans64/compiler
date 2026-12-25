@@ -1,5 +1,5 @@
 use crate::ast::{AssignmentTarget, BinaryOp, Call, Construct, Expression, Function, Program, Statement, TypeDef, UnaryOperator};
-use crate::common::{Location, Pos, intersperse};
+use crate::common::{Location, Pos};
 use crate::ir_tree::{Action, Body, Computation, DataSize, FunctionContext, LocalOffset, ProgramResult, SizedComp};
 use std::cell::RefCell;
 use std::cmp::PartialEq;
@@ -118,16 +118,18 @@ impl Checker {
                         if temp_funs[&name.item].is_some() { continue }
 
                         let found_return_type = return_type.clone().map(|t| Type::from_def_temp(&t.item, &temp_types));
-                        if let Some(ret) = found_return_type.clone() {
-                            if ret?.is_none() {
-                                continue
+                        if let Some(ret) = &found_return_type {
+                            match ret {
+                                Ok(t) => if t.is_none() { continue },
+                                Err(e) => return Err(e.clone()),
                             }
                         }
 
                         let found_args = args.iter().map(|arg| Type::from_def_temp(&arg.item.1.item, &temp_types)).collect::<Vec<_>>();
-                        for arg in found_args.clone() {
-                            if arg?.is_none() {
-                                continue
+                        for arg in &found_args {
+                            match arg {
+                                Ok(t) => if t.is_none() { continue },
+                                Err(e) => return Err(e.clone()),
                             }
                         }
 
@@ -135,7 +137,7 @@ impl Checker {
                             name.item.clone(),
                             Some(FunctionSignature {
                                 name: name.item.clone(),
-                                args: found_args.iter().map(CheckerResult::clone).map(CheckerResult::unwrap).map(Option::unwrap).collect(),
+                                args: found_args.into_iter().map(CheckerResult::unwrap).map(Option::unwrap).collect(),
                                 return_type: found_return_type.map(CheckerResult::unwrap).map(Option::unwrap),
                             })
                         );
@@ -592,11 +594,7 @@ impl Checker {
 
 fn combine_errors(errors: Vec<CheckerError>) -> Option<CheckerError> {
     if !errors.is_empty() {
-        let mut all = String::new();
-        for x in intersperse(errors, "\n".to_string()) {
-            all.push_str(&x);
-        }
-        return Some(all)
+        return Some(errors.join("\n"));
     }
     None
 }

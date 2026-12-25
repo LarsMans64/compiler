@@ -31,12 +31,3 @@ impl<T> Pos<T> {
         }
     }
 }
-
-pub fn intersperse<T: Clone>(vec: Vec<T>, separator: T) -> Vec<T> {
-    vec.into_iter().enumerate().flat_map(|(i, x)| {
-        if i == 0 {
-            return vec![x];
-        }
-        vec![separator.clone(), x]
-    }).collect()
-}
