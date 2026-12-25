@@ -1,11 +1,9 @@
 use crate::ast::{AssignmentTarget, BinaryOp, Call, Construct, Expression, Function, Program, Statement, TypeDef, UnaryOperator};
 use crate::common::{Location, Pos};
 use crate::ir_tree::{Action, Body, Computation, DataSize, FunctionContext, LocalOffset, ProgramResult, SizedComp};
-use std::cell::RefCell;
 use std::cmp::PartialEq;
 use std::collections::HashMap;
 use std::fmt::{Display, Formatter};
-use std::rc::Rc;
 
 #[derive(PartialEq, Clone)]
 struct FunctionSignature {
@@ -14,7 +12,7 @@ struct FunctionSignature {
     return_type: Option<Type>,
 }
 
-type Scope = HashMap<String, (Rc<RefCell<VarDef>>, LocalOffset)>;
+type Scope = HashMap<String, (VarDef, LocalOffset)>;
 
 #[derive(Debug, PartialEq, Clone)]
 struct VarDef {
@@ -58,24 +56,25 @@ impl Checker {
         self.scope_stack.pop();
     }
 
-    fn define_var(&mut self, var: Rc<RefCell<VarDef>>) -> LocalOffset {
+    fn define_var(&mut self, var: VarDef) -> LocalOffset {
         let scope = self.scope_stack.last_mut().unwrap();
-        let offset = if var.borrow().is_arg {
+        let offset = if var.is_arg {
             let old = self.arg_offset;
-            self.arg_offset += var.borrow().typ.size() as LocalOffset;
+            self.arg_offset += var.typ.size() as LocalOffset;
             old
         } else {
             let old = self.var_offset;
-            self.var_offset += var.borrow().typ.size() as LocalOffset;
+            self.var_offset += var.typ.size() as LocalOffset;
             old
         };
-        if scope.insert(var.borrow().name.clone(), (var.clone(), offset)) != None {
+        if scope.contains_key(&var.name) {
             panic!("Defined a variable without checking its existence")
         }
+        scope.insert(var.name.clone(), (var.clone(), offset));
         offset
     }
 
-    fn query_var(&self, name: &str, location: &Location) -> CheckerResult<&(Rc<RefCell<VarDef>>, LocalOffset)> {
+    fn query_var(&self, name: &str, location: &Location) -> CheckerResult<&(VarDef, LocalOffset)> {
         let Some(scope) = self.scope_stack.iter().rev().find(|scope| scope.get(name).is_some()) else {
             return checker_error(format!("Variable \"{}\" does not exist", name), location)
         };
@@ -230,12 +229,12 @@ impl Checker {
         self.push_scope();
 
         for arg in &fun.args {
-            self.define_var(Rc::new(RefCell::from(VarDef {
+            self.define_var(VarDef {
                 name: arg.item.0.item.clone(),
                 typ: self.get_type(&arg.item.1.item)?,
                 location: arg.item.0.location.clone(),
                 is_arg: true,
-            })));
+            });
         }
 
         let (body, returns) = match self.check_body(&fun.body, fun) {
@@ -296,17 +295,17 @@ impl Checker {
         Ok(match &stmt.item {
             Statement::Declaration { var_name, type_hint, expression } => {
                 if let Ok(existing) = self.query_var(&var_name.item, &var_name.location) {
-                    return checker_error(format!("Variable \"{}\" is already declared at {}", var_name.item, existing.0.borrow().location), &var_name.location)
+                    return checker_error(format!("Variable \"{}\" is already declared at {}", var_name.item, existing.0.location), &var_name.location)
                 }
 
-                let var = Rc::new(RefCell::new(VarDef {
+                let var = VarDef {
                     name: var_name.item.clone(),
                     typ: type_hint.clone().map_or(Type::Undefined, |t| self.get_type(&t.item).map_or(Type::Undefined, |t| t)),
                     location: var_name.location.clone(),
                     is_arg: false
-                }));
+                };
 
-                let offset = self.define_var(var.clone());
+                let offset = self.define_var(var);
 
                 let (found_type, comp) = self.check_expression(expression)?;
 
@@ -317,9 +316,12 @@ impl Checker {
                     }
                 }
 
-                var.borrow_mut().typ = found_type;
+                self.scope_stack
+                    .last_mut().unwrap()
+                    .get_mut(&var_name.item).unwrap()
+                    .0.typ = found_type;
 
-                (Action::StoreVar(offset, Vec::new(), comp), false)
+                (Action::StoreVar(offset.clone(), Vec::new(), comp), false)
             }
             Statement::Assignment { target, expression } => {
                 let (target_type, var, indices) = self.check_assignment_target(target)?;
@@ -327,7 +329,7 @@ impl Checker {
                 if target_type.different_from(&found_type) {
                     return checker_error(format!("Conflicting types: expected \"{}\" but got \"{}\"", target_type, found_type), &expression.location);
                 }
-                if var.0.borrow().is_arg {
+                if var.0.is_arg {
                     (Action::StoreArg(var.1, indices, comp), false)
                 } else {
                     (Action::StoreVar(var.1, indices, comp), false)
@@ -388,7 +390,7 @@ impl Checker {
         })
     }
 
-    fn check_assignment_target(&mut self, target: &Pos<AssignmentTarget>) -> CheckerResult<(Type, (Rc<RefCell<VarDef>>, LocalOffset), Vec<SizedComp>)> {
+    fn check_assignment_target(&mut self, target: &Pos<AssignmentTarget>) -> CheckerResult<(Type, (VarDef, LocalOffset), Vec<SizedComp>)> {
         match &target.item {
             AssignmentTarget::Index(target, index) => {
                 let (target_type, var, mut indices) = self.check_assignment_target(target)?;
@@ -414,7 +416,7 @@ impl Checker {
             }
             AssignmentTarget::Variable(name) => {
                 let var = self.query_var(&name.item, &name.location)?;
-                Ok((var.0.borrow().typ.clone(), var.clone(), Vec::new()))
+                Ok((var.0.typ.clone(), var.clone(), Vec::new()))
             }
         }
     }
@@ -532,8 +534,8 @@ impl Checker {
             }
             Expression::AddressOf(name) => {
                 let (var, offset) = self.query_var(&name.item, &name.location)?;
-                let typ = Type::Pointer(Box::new(var.borrow().typ.clone()));
-                let comp = if var.borrow().is_arg {
+                let typ = Type::Pointer(Box::new(var.typ.clone()));
+                let comp = if var.is_arg {
                     Computation::AddressOfArg(*offset)
                 } else {
                     Computation::AddressOfVar(*offset)
@@ -543,8 +545,8 @@ impl Checker {
             }
             Expression::Variable(name) => {
                 let (var, offset) = self.query_var(name, &expr.location)?;
-                let typ = var.borrow().typ.clone();
-                let comp = if var.borrow().is_arg {
+                let typ = var.typ.clone();
+                let comp = if var.is_arg {
                     Computation::LocalVar(*offset)
                 } else {
                     Computation::LocalArg(*offset)
